@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="it">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
@@ -31,10 +32,12 @@
             flex: 1;
             position: relative;
             background-color: #333;
-            overflow: auto; /* Allows scrolling if zoomed, but we fit width */
+            overflow: auto;
+            /* Allows scrolling if zoomed, but we fit width */
             display: flex;
             justify-content: center;
-            align-items: flex-start; /* Top align */
+            align-items: flex-start;
+            /* Top align */
         }
 
         #img-container {
@@ -46,7 +49,8 @@
             display: block;
             width: 100%;
             height: auto;
-            max-width: 100vw; /* Fit screen width */
+            max-width: 100vw;
+            /* Fit screen width */
             pointer-events: auto;
         }
 
@@ -64,19 +68,22 @@
             color: white;
             font-weight: bold;
             font-size: 12px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.5);
-            pointer-events: auto; /* Allow clicking marker to remove/select */
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+            pointer-events: auto;
+            /* Allow clicking marker to remove/select */
         }
-        
+
         .marker.selected {
-            background-color: rgba(0, 255, 0, 0.9); /* Green for selected */
+            background-color: rgba(0, 255, 0, 0.9);
+            /* Green for selected */
             border-color: yellow;
             z-index: 100;
             transform: translate(-50%, -50%) scale(1.2);
         }
 
         #defects-list {
-            height: 30vh; /* 30% of screen for list */
+            height: 30vh;
+            /* 30% of screen for list */
             overflow-y: auto;
             background-color: var(--tg-theme-bg-color, #ffffff);
             border-top: 1px solid var(--tg-theme-hint-color, #ccc);
@@ -110,36 +117,38 @@
             margin-right: 10px;
             flex-shrink: 0;
         }
-        
+
         .defect-item.placed .defect-badge {
-            background-color: red; /* Placed status */
+            background-color: red;
+            /* Placed status */
         }
-        
+
         .defect-item.active .defect-badge {
-             /* Active selection overrides placed color if needed, or we keep it red but highlight row */
-             box-shadow: 0 0 0 2px var(--tg-theme-button-color, #2481cc);
+            /* Active selection overrides placed color if needed, or we keep it red but highlight row */
+            box-shadow: 0 0 0 2px var(--tg-theme-button-color, #2481cc);
         }
 
         .defect-text {
             font-size: 14px;
             line-height: 1.2;
         }
-        
+
         /* Message overlay */
         #msg-overlay {
             position: absolute;
-            top: 50%; left: 50%;
+            top: 50%;
+            left: 50%;
             transform: translate(-50%, -50%);
-            background: rgba(0,0,0,0.7);
+            background: rgba(0, 0, 0, 0.7);
             color: white;
             padding: 20px;
             border-radius: 8px;
             display: none;
             z-index: 1000;
         }
-
     </style>
 </head>
+
 <body>
 
     <div id="header">Tocca la lista per selezionare, poi tocca la foto.</div>
@@ -155,14 +164,14 @@
         <!-- Defect items will be processed here -->
         <div style="padding:20px; text-align:center; color:grey;">Caricamento dati...</div>
     </div>
-    
+
     <div id="msg-overlay"></div>
 
     <script>
         // Init Telegram WebApp
         const tg = window.Telegram.WebApp;
         tg.expand(); // Fullscreen
-        
+
         // Data State
         let defects = []; // Array of {id: 1, text: "Parete A - Crepa", x: null, y: null}
         let currentDefectIndex = -1; // Which defect is currently selected for placement
@@ -177,17 +186,17 @@
         // 1. Parsing Input Data (URL Params for now, or initData if secure)
         // We use URL hash or search params. Bot will send ?data=... (encoded JSON)
         // or ?photo=URL&defects=JSON
-        
+
         // Debug mode fallback
         // const demoDefects = JSON.stringify([{id: 1, text: "Parete A (Difetto 1)"}, {id: 2, text: "Parete B (Difetto 2)"}]);
         // const demoPhoto = "https://via.placeholder.com/800x400";
-        
+
         function parseParams() {
             const urlParams = new URLSearchParams(window.location.search);
             // Default raw params
             let photoUrl = urlParams.get('photo');
             let defectsJson = urlParams.get('defects');
-            
+
             // Check if passed via one 'data' param (base64 or json)
             const dataParam = urlParams.get('data');
             if (dataParam) {
@@ -221,15 +230,15 @@
         if (data.photoUrl) {
             imgEl.src = data.photoUrl;
         }
-        
+
         // Ensure defects have x/y fields
         if (data.defects) {
-             defects = data.defects.map(d => ({
-                 id: d.id, // Number 1, 2, 3
-                 text: d.text,
-                 x: d.x || null, // Percentage 0-100
-                 y: d.y || null
-             }));
+            defects = data.defects.map(d => ({
+                id: d.id, // Number 1, 2, 3
+                text: d.text,
+                x: d.x || null, // Percentage 0-100
+                y: d.y || null
+            }));
         }
 
         // 3. Render List
@@ -239,7 +248,7 @@
                 const el = document.createElement('div');
                 el.className = `defect-item ${index === currentDefectIndex ? 'active' : ''} ${d.x !== null ? 'placed' : ''}`;
                 el.onclick = () => selectDefect(index);
-                
+
                 el.innerHTML = `
                     <div class="defect-badge">${d.id}</div>
                     <div class="defect-text">${d.text}</div>
@@ -261,7 +270,7 @@
                     m.innerText = d.id;
                     m.style.left = d.x + '%';
                     m.style.top = d.y + '%';
-                    
+
                     // Click marker to select that defect (or prompt remove)
                     m.onclick = (e) => {
                         e.stopPropagation(); // Prevent image click
@@ -269,7 +278,7 @@
                         // Optional: Confirm remove?
                         // For now just selecting it allows moving it by clicking elsewhere.
                     };
-                    
+
                     containerEl.appendChild(m);
                 }
             });
@@ -279,11 +288,11 @@
             currentDefectIndex = index;
             renderList();
             renderMarkers();
-            
+
             // Auto scroll to item
             const item = listEl.children[index];
-            if(item) item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            
+            if (item) item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
             // Update Header
             const d = defects[index];
             headerEl.innerText = `Posiziona ${d.id}: ${d.text}`;
@@ -299,11 +308,11 @@
                     // Don't place immediately on this click, user should know what they are placing.
                     // Or UX: Select first -> then user clicks again.
                     // Let's Just return and tell user.
-                    tg.showPopup({message: "Seleziona un difetto dalla lista prima di posizionarlo."});
+                    tg.showAlert("Seleziona un difetto dalla lista prima di posizionarlo.");
                     return;
                 } else {
-                     tg.showPopup({message: "Seleziona un difetto da spostare/modificare."});
-                     return;
+                    tg.showAlert("Seleziona un difetto da spostare/modificare.");
+                    return;
                 }
             }
 
@@ -311,20 +320,20 @@
             const rect = imgEl.getBoundingClientRect();
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
-            
+
             const xPerc = (x / rect.width) * 100;
             const yPerc = (y / rect.height) * 100;
-            
+
             // Validating bounds
             if (xPerc < 0 || xPerc > 100 || yPerc < 0 || yPerc > 100) return;
 
             // Update Defect
             defects[currentDefectIndex].x = xPerc;
             defects[currentDefectIndex].y = yPerc;
-            
+
             renderMarkers();
             renderList(); // Update badge color
-            
+
             // Auto-advance to next unplaced?
             const nextUnplaced = defects.findIndex((d, i) => i > currentDefectIndex && d.x === null);
             if (nextUnplaced !== -1) {
@@ -334,7 +343,7 @@
                 headerEl.innerText = "Tutti i marker posizionati. Premi SALVA.";
             }
 
-            tg.HapticFeedback.impactOccurred('medium');
+            try { tg.HapticFeedback.impactOccurred('medium'); } catch (e) { }
         };
 
         // 6. Init Selection
@@ -343,11 +352,11 @@
             const firstUnplaced = defects.findIndex(d => d.x === null);
             selectDefect(firstUnplaced !== -1 ? firstUnplaced : 0);
         }
-        
+
         // 7. Save Button (Telegram Main Button)
         tg.MainButton.setText("SALVA MARKER");
         tg.MainButton.show();
-        
+
         tg.MainButton.onClick(() => {
             // Prepare data to send back
             // We send list of {id, x, y}
@@ -356,7 +365,7 @@
                 x: d.x,
                 y: d.y
             }));
-            
+
             tg.sendData(JSON.stringify(payload));
         });
 
@@ -367,4 +376,5 @@
 
     </script>
 </body>
+
 </html>
