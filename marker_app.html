@@ -58,7 +58,8 @@
             position: absolute;
             width: 48px;
             height: 48px;
-            background-color: rgba(0, 200, 0, 0.8); /* Green */
+            background-color: rgba(0, 200, 0, 0.8);
+            /* Green */
             border: 2px solid white;
             border-radius: 50%;
             transform: translate(-50%, -50%);
@@ -146,6 +147,44 @@
             display: none;
             z-index: 1000;
         }
+
+        /* Photo Controls */
+        .photo-nav-btn {
+            position: fixed;
+            top: 35%;
+            /* Center vertically in the image area approx */
+            background-color: rgba(0, 0, 0, 0.5);
+            color: white;
+            border: none;
+            padding: 15px 10px;
+            font-size: 24px;
+            cursor: pointer;
+            z-index: 20;
+            border-radius: 4px;
+        }
+
+        #btn-prev {
+            left: 10px;
+        }
+
+        #btn-next {
+            right: 10px;
+        }
+
+        #photo-indicator {
+            position: fixed;
+            top: 60px;
+            /* Below header */
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: rgba(0, 0, 0, 0.6);
+            color: white;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            z-index: 20;
+            pointer-events: none;
+        }
     </style>
 </head>
 
@@ -154,6 +193,11 @@
     <div id="header">Tocca la lista per selezionare, poi tocca la foto.</div>
 
     <div id="workspace">
+        <!-- Controls -->
+        <button id="btn-prev" class="photo-nav-btn" style="display:none;" onclick="prevPhoto()">❮</button>
+        <button id="btn-next" class="photo-nav-btn" style="display:none;" onclick="nextPhoto()">❯</button>
+        <div id="photo-indicator" style="display:none;">Foto 1/1</div>
+
         <div id="img-container">
             <img id="main-image" src="" alt="Caricamento...">
             <!-- Markers will be appended here -->
@@ -174,82 +218,129 @@
         try { tg.requestFullscreen(); } catch (e) { console.log("Fullscreen not supported"); }
 
         // Data State
-        let defects = []; // Array of {id: 1, text: "Parete A - Crepa", x: null, y: null}
+        let defects = [];
+        let photos = []; // Array of {id: "filename", url: "..."}
+        let currentPhotoIndex = 0;
         let currentDefectIndex = -1; // Which defect is currently selected for placement
-        let scale = 1;
 
         // Elements
         const imgEl = document.getElementById('main-image');
         const containerEl = document.getElementById('img-container');
         const listEl = document.getElementById('defects-list');
         const headerEl = document.getElementById('header');
-
-        // 1. Parsing Input Data (URL Params for now, or initData if secure)
-        // We use URL hash or search params. Bot will send ?data=... (encoded JSON)
-        // or ?photo=URL&defects=JSON
-
-        // Debug mode fallback
-        // const demoDefects = JSON.stringify([{id: 1, text: "Parete A (Difetto 1)"}, {id: 2, text: "Parete B (Difetto 2)"}]);
-        // const demoPhoto = "https://via.placeholder.com/800x400";
+        const btnPrev = document.getElementById('btn-prev');
+        const btnNext = document.getElementById('btn-next');
+        const indicatorEl = document.getElementById('photo-indicator');
 
         function parseParams() {
             const urlParams = new URLSearchParams(window.location.search);
-            // Default raw params
-            let photoUrl = urlParams.get('photo');
-            let defectsJson = urlParams.get('defects');
 
             // Check if passed via one 'data' param (base64 or json)
             const dataParam = urlParams.get('data');
             if (dataParam) {
                 try {
                     const decoded = JSON.parse(decodeURIComponent(dataParam));
-                    photoUrl = decoded.photo;
+
+                    // Multi-photo support
+                    if (decoded.photos && Array.isArray(decoded.photos) && decoded.photos.length > 0) {
+                        photos = decoded.photos;
+                    } else if (decoded.photo) {
+                        // Fallback single photo
+                        photos = [{ id: "SINGLE_PHOTO", url: decoded.photo }];
+                    }
+
                     defects = decoded.defects || [];
                 } catch (e) {
                     console.error("Error parsing data param", e);
                 }
-            } else if (defectsJson) {
-                try {
-                    defects = JSON.parse(decodeURIComponent(defectsJson));
-                } catch (e) {
-                    console.error("Error parsing defects param", e);
+            } else {
+                // Legacy / Direct params
+                const photoUrl = urlParams.get('photo');
+                const defectsJson = urlParams.get('defects');
+                if (photoUrl) photos = [{ id: "SINGLE_PHOTO", url: photoUrl }];
+                if (defectsJson) {
+                    try { defects = JSON.parse(decodeURIComponent(defectsJson)); } catch (e) { }
                 }
             }
+        }
 
-            // Fallback for testing if empty
-            if (!photoUrl) {
-                // Optionally show error or demo
-                // headerEl.innerText = "Errore: Nessuna foto caricata.";
-                // return false;
+        // 2. Setup (Logic Split)
+        parseParams();
+
+        if (photos.length === 0) {
+            headerEl.innerText = "Errore: Nessuna foto caricata.";
+        } else {
+            // Ensure defects have x/y fields
+            if (defects) {
+                defects = defects.map(d => ({
+                    id: d.id, // Number 1, 2, 3
+                    text: d.text,
+                    x: d.x || null, // Percentage 0-100
+                    y: d.y || null,
+                    photo_id: d.photo_id || null // [FEATURE] Track which photo
+                }));
+            }
+            loadCurrentPhoto();
+            renderList();
+
+            // 6. Init Selection
+            if (defects.length > 0) {
+                const firstUnplaced = defects.findIndex(d => d.x === null);
+                selectDefect(firstUnplaced !== -1 ? firstUnplaced : 0);
+            }
+        }
+
+        // Photo Navigation
+        function loadCurrentPhoto() {
+            if (photos.length === 0) return;
+            const p = photos[currentPhotoIndex];
+            imgEl.src = p.url;
+
+            // Update UI
+            if (photos.length > 1) {
+                btnPrev.style.display = 'block';
+                btnNext.style.display = 'block';
+                indicatorEl.style.display = 'block';
+                indicatorEl.innerText = `Foto ${currentPhotoIndex + 1}/${photos.length}`;
+            } else {
+                btnPrev.style.display = 'none';
+                btnNext.style.display = 'none';
+                indicatorEl.style.display = 'none';
             }
 
-            return { photoUrl, defects };
+            renderMarkers(); // Re-render for new photo
         }
 
-        // 2. Setup
-        const data = parseParams();
-        if (data.photoUrl) {
-            imgEl.src = data.photoUrl;
-        }
+        // Expose to window for onclick
+        window.nextPhoto = function () {
+            if (currentPhotoIndex < photos.length - 1) {
+                currentPhotoIndex++;
+            } else {
+                currentPhotoIndex = 0;
+            }
+            loadCurrentPhoto();
+        };
 
-        // Ensure defects have x/y fields
-        if (data.defects) {
-            defects = data.defects.map(d => ({
-                id: d.id, // Number 1, 2, 3
-                text: d.text,
-                x: d.x || null, // Percentage 0-100
-                y: d.y || null
-            }));
-        }
+        window.prevPhoto = function () {
+            if (currentPhotoIndex > 0) {
+                currentPhotoIndex--;
+            } else {
+                currentPhotoIndex = photos.length - 1;
+            }
+            loadCurrentPhoto();
+        };
 
         // 3. Render List
         function renderList() {
             listEl.innerHTML = '';
             defects.forEach((d, index) => {
                 const el = document.createElement('div');
+                // Active if selected. Placed if coords exist.
                 el.className = `defect-item ${index === currentDefectIndex ? 'active' : ''} ${d.x !== null ? 'placed' : ''}`;
                 el.onclick = () => selectDefect(index);
 
+                // Show badge. If placed, maybe show small indicator of WHICH photo?
+                // Too much detail. Just Red is fine.
                 el.innerHTML = `
                     <div class="defect-badge">${d.id}</div>
                     <div class="defect-text">${d.text}</div>
@@ -264,8 +355,28 @@
             const existing = document.querySelectorAll('.marker');
             existing.forEach(e => e.remove());
 
+            if (photos.length === 0) return;
+
+            const currentPhotoId = photos[currentPhotoIndex].id;
+
             defects.forEach((d, index) => {
+                // Only render if placed AND matches current photo
+                // For "SINGLE_PHOTO" legacy, we assume match if d.photo_id is missing or matches
+
+                let visible = false;
                 if (d.x !== null && d.y !== null) {
+                    if (d.photo_id === currentPhotoId) visible = true;
+                    else if (!d.photo_id && photos.length === 1) visible = true; // Legacy fallback
+                    else if (!d.photo_id && d.photo_id !== null) {
+                        // If null, it means legacy or not assigned.
+                        // Only make visible if legacy single photo mode logic holds?
+                        // If we have multiple photos, we hide unassigned markers (wait, they must accept assignment).
+                        // Markers only have x/y if placed. If placed without photo_id, it is undefined.
+                        if (photos.length === 1) visible = true;
+                    }
+                }
+
+                if (visible) {
                     const m = document.createElement('div');
                     m.className = `marker ${index === currentDefectIndex ? 'selected' : ''}`;
                     m.innerText = d.id;
@@ -276,8 +387,6 @@
                     m.onclick = (e) => {
                         e.stopPropagation(); // Prevent image click
                         selectDefect(index);
-                        // Optional: Confirm remove?
-                        // For now just selecting it allows moving it by clicking elsewhere.
                     };
 
                     containerEl.appendChild(m);
@@ -287,28 +396,35 @@
 
         function selectDefect(index) {
             currentDefectIndex = index;
+
+            // If defect is placed on ANOTHER photo, should we switch to it?
+            const d = defects[index];
+            if (d.x !== null && d.photo_id) {
+                // Find photo index
+                const pIdx = photos.findIndex(p => p.id === d.photo_id);
+                if (pIdx !== -1 && pIdx !== currentPhotoIndex) {
+                    currentPhotoIndex = pIdx;
+                    loadCurrentPhoto();
+                }
+            }
+
             renderList();
-            renderMarkers();
+            renderMarkers(); // Refreshes styling "selected"
 
             // Auto scroll to item
             const item = listEl.children[index];
             if (item) item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
             // Update Header
-            const d = defects[index];
             headerEl.innerText = `Posiziona ${d.id}: ${d.text}`;
         }
 
         // 5. Image Click (Place/Move Marker)
         imgEl.onclick = (e) => {
             if (currentDefectIndex === -1) {
-                // If nothing selected, maybe select first unplaced?
                 const firstUnplaced = defects.findIndex(d => d.x === null);
                 if (firstUnplaced !== -1) {
                     selectDefect(firstUnplaced);
-                    // Don't place immediately on this click, user should know what they are placing.
-                    // Or UX: Select first -> then user clicks again.
-                    // Let's Just return and tell user.
                     tg.showAlert("Seleziona un difetto dalla lista prima di posizionarlo.");
                     return;
                 } else {
@@ -316,6 +432,8 @@
                     return;
                 }
             }
+
+            if (photos.length === 0) return;
 
             // Calculate Percentage
             const rect = imgEl.getBoundingClientRect();
@@ -331,6 +449,8 @@
             // Update Defect
             defects[currentDefectIndex].x = xPerc;
             defects[currentDefectIndex].y = yPerc;
+            // [FEATURE] Assign Current Photo ID
+            defects[currentDefectIndex].photo_id = photos[currentPhotoIndex].id;
 
             renderMarkers();
             renderList(); // Update badge color
@@ -338,7 +458,6 @@
             // Auto-advance to next unplaced?
             const nextUnplaced = defects.findIndex((d, i) => i > currentDefectIndex && d.x === null);
             if (nextUnplaced !== -1) {
-                // Small delay to visual feedback
                 setTimeout(() => selectDefect(nextUnplaced), 300);
             } else {
                 headerEl.innerText = "Tutti i marker posizionati. Premi SALVA.";
@@ -347,24 +466,17 @@
             try { tg.HapticFeedback.impactOccurred('medium'); } catch (e) { }
         };
 
-        // 6. Init Selection
-        if (defects.length > 0) {
-            // Select first unplaced, or first if all placed
-            const firstUnplaced = defects.findIndex(d => d.x === null);
-            selectDefect(firstUnplaced !== -1 ? firstUnplaced : 0);
-        }
-
         // 7. Save Button (Telegram Main Button)
         tg.MainButton.setText("SALVA MARKER");
         tg.MainButton.show();
 
         tg.MainButton.onClick(() => {
             // Prepare data to send back
-            // We send list of {id, x, y}
             const payload = defects.map(d => ({
                 id: d.id,
                 x: d.x,
-                y: d.y
+                y: d.y,
+                photo_id: d.photo_id // [FEATURE] Send back photo ID
             }));
 
             tg.sendData(JSON.stringify(payload));
