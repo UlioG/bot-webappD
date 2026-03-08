@@ -32,17 +32,19 @@
             flex: 1;
             position: relative;
             background-color: #333;
-            overflow: auto;
-            /* Allows scrolling if zoomed, but we fit width */
+            overflow: hidden;
+            /* Pan/zoom gestito via transform, non scrollbar */
             display: flex;
             justify-content: center;
             align-items: flex-start;
             /* Top align */
+            touch-action: none;
         }
 
         #img-container {
             position: relative;
             max-width: 100%;
+            transform-origin: 0 0;
         }
 
         #main-image {
@@ -185,6 +187,22 @@
             z-index: 20;
             pointer-events: none;
         }
+
+        #zoom-reset-btn {
+            position: absolute;
+            bottom: 12px;
+            right: 12px;
+            background-color: rgba(0, 0, 0, 0.6);
+            color: white;
+            border: 1px solid rgba(255,255,255,0.4);
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: bold;
+            z-index: 25;
+            cursor: pointer;
+            display: none;
+        }
     </style>
 </head>
 
@@ -197,6 +215,7 @@
         <button id="btn-prev" class="photo-nav-btn" style="display:none;" onclick="prevPhoto()">❮</button>
         <button id="btn-next" class="photo-nav-btn" style="display:none;" onclick="nextPhoto()">❯</button>
         <div id="photo-indicator" style="display:none;">Foto 1/1</div>
+        <button id="zoom-reset-btn" onclick="resetZoom()">🔍 1x</button>
 
         <div id="img-container">
             <img id="main-image" src="" alt="Caricamento...">
@@ -231,6 +250,94 @@
         const btnPrev = document.getElementById('btn-prev');
         const btnNext = document.getElementById('btn-next');
         const indicatorEl = document.getElementById('photo-indicator');
+        const zoomResetBtn = document.getElementById('zoom-reset-btn');
+        const workspaceEl = document.getElementById('workspace');
+
+        // ========== ZOOM / PAN (2 dita) ==========
+        let zScale = 1, zPanX = 0, zPanY = 0;
+        let zPinching = false;
+        let zLastDist = 0;
+        let zLastMidX = 0, zLastMidY = 0;
+        let zPinchEndTime = 0; // Timestamp fine pinch per guardia anti-click
+
+        function applyTransform() {
+            containerEl.style.transform = `translate(${zPanX}px, ${zPanY}px) scale(${zScale})`;
+            zoomResetBtn.style.display = zScale > 1.05 ? 'block' : 'none';
+        }
+
+        function clampPan() {
+            // Limita il pan perché l'immagine non esca troppo dall'area visibile
+            const wsRect = workspaceEl.getBoundingClientRect();
+            const imgW = containerEl.offsetWidth * zScale;
+            const imgH = containerEl.offsetHeight * zScale;
+            const maxPanX = Math.max(0, (imgW - wsRect.width) / 2 + 40);
+            const maxPanY = Math.max(0, (imgH - wsRect.height) / 2 + 40);
+            zPanX = Math.max(-maxPanX, Math.min(maxPanX, zPanX));
+            zPanY = Math.max(-maxPanY, Math.min(maxPanY, zPanY));
+        }
+
+        function getTouchDist(t1, t2) {
+            const dx = t1.clientX - t2.clientX;
+            const dy = t1.clientY - t2.clientY;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        function getTouchMid(t1, t2) {
+            return { x: (t1.clientX + t2.clientX) / 2, y: (t1.clientY + t2.clientY) / 2 };
+        }
+
+        workspaceEl.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 2) {
+                e.preventDefault();
+                zPinching = true;
+                zLastDist = getTouchDist(e.touches[0], e.touches[1]);
+                const mid = getTouchMid(e.touches[0], e.touches[1]);
+                zLastMidX = mid.x;
+                zLastMidY = mid.y;
+            }
+        }, { passive: false });
+
+        workspaceEl.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 2 && zPinching) {
+                e.preventDefault();
+
+                // Pinch zoom
+                const newDist = getTouchDist(e.touches[0], e.touches[1]);
+                const scaleRatio = newDist / zLastDist;
+                let newScale = zScale * scaleRatio;
+                newScale = Math.max(1, Math.min(5, newScale)); // Limiti 1x - 5x
+                zScale = newScale;
+                zLastDist = newDist;
+
+                // Pan (spostamento punto medio)
+                const mid = getTouchMid(e.touches[0], e.touches[1]);
+                zPanX += (mid.x - zLastMidX);
+                zPanY += (mid.y - zLastMidY);
+                zLastMidX = mid.x;
+                zLastMidY = mid.y;
+
+                clampPan();
+                applyTransform();
+            }
+        }, { passive: false });
+
+        workspaceEl.addEventListener('touchend', (e) => {
+            if (e.touches.length < 2 && zPinching) {
+                zPinching = false;
+                zPinchEndTime = Date.now();
+                // Se zoom torna circa a 1x, resetta completamente
+                if (zScale < 1.05) {
+                    zScale = 1; zPanX = 0; zPanY = 0;
+                    applyTransform();
+                }
+            }
+        }, { passive: false });
+
+        window.resetZoom = function () {
+            zScale = 1; zPanX = 0; zPanY = 0;
+            applyTransform();
+        };
+        // ========== FINE ZOOM / PAN ==========
 
         function parseParams() {
             const urlParams = new URLSearchParams(window.location.search);
@@ -295,6 +402,9 @@
             if (photos.length === 0) return;
             const p = photos[currentPhotoIndex];
             imgEl.src = p.url;
+            // Reset zoom al cambio foto
+            zScale = 1; zPanX = 0; zPanY = 0;
+            applyTransform();
 
             // Update UI
             if (photos.length > 1) {
@@ -339,12 +449,15 @@
                 el.className = `defect-item ${index === currentDefectIndex ? 'active' : ''} ${d.x !== null ? 'placed' : ''}`;
                 el.onclick = () => selectDefect(index);
 
-                // Show badge. If placed, maybe show small indicator of WHICH photo?
-                // Too much detail. Just Red is fine.
-                el.innerHTML = `
-                    <div class="defect-badge">${d.id}</div>
-                    <div class="defect-text">${d.text}</div>
-                `;
+                // Show badge — sanitize to prevent XSS from URL params
+                const badgeEl = document.createElement('div');
+                badgeEl.className = 'defect-badge';
+                badgeEl.textContent = d.id;
+                const textEl = document.createElement('div');
+                textEl.className = 'defect-text';
+                textEl.textContent = d.text;
+                el.appendChild(badgeEl);
+                el.appendChild(textEl);
                 listEl.appendChild(el);
             });
         }
@@ -421,6 +534,9 @@
 
         // 5. Image Click (Place/Move Marker)
         imgEl.onclick = (e) => {
+            // Guardia anti-click accidentale dopo zoom/pan
+            if (Date.now() - zPinchEndTime < 350) return;
+
             if (currentDefectIndex === -1) {
                 const firstUnplaced = defects.findIndex(d => d.x === null);
                 if (firstUnplaced !== -1) {
